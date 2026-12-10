@@ -59,10 +59,18 @@ WINDOWS = [20, 60, 120, 224]
 
 SESSION = requests.Session()
 SESSION.headers["User-Agent"] = "market-lab/1.0 (personal research)"
+SECRETS: list[str] = []  # 로그에서 가릴 키
+
+
+def redact(s: str) -> str:
+    for k in SECRETS:
+        if k:
+            s = s.replace(k, "***")
+    return s
 
 
 def log(*a):
-    print(*a, flush=True)
+    print(*(redact(str(x)) for x in a), flush=True)
 
 
 def get(url: str, params: dict | None = None, tries: int = 3) -> requests.Response:
@@ -78,7 +86,7 @@ def get(url: str, params: dict | None = None, tries: int = 3) -> requests.Respon
         except Exception as e:  # noqa: BLE001
             last = e
             time.sleep(3 * (k + 1))
-    raise RuntimeError(f"요청 실패: {url} ({last})")
+    raise RuntimeError(redact(f"요청 실패: {url} ({last})"))
 
 
 # ---------------------------------------------------------------- 가격 수집
@@ -150,6 +158,61 @@ def fetch_fred(series: str, key: str | None) -> pd.Series:
     return s.dropna().sort_index()
 
 
+ECOS_FX_TABLE = "731Y001"  # 주요국 통화의 대원화환율 (일별)
+
+
+def fetch_ecos_krw(key: str) -> pd.Series:
+    """한국은행 ECOS 원/미국달러 매매기준율 (일별).
+    항목코드는 통계표의 항목 목록에서 '미국달러'를 찾아 쓴다 (없으면 0000001)."""
+    base = "https://ecos.bok.or.kr/api"
+    item = "0000001"
+    try:
+        r = get(f"{base}/StatisticItemList/{key}/json/kr/1/200/{ECOS_FX_TABLE}")
+        rows = r.json().get("StatisticItemList", {}).get("row", [])
+        for row in rows:
+            name = str(row.get("ITEM_NAME", ""))
+            if "미국달러" in name and "매매기준율" in name:
+                item = row["ITEM_CODE"]
+                break
+        else:
+            for row in rows:
+                if "미국달러" in str(row.get("ITEM_NAME", "")):
+                    item = row["ITEM_CODE"]
+                    break
+        names = {row.get("ITEM_CODE"): row.get("ITEM_NAME") for row in rows}
+        log(f"  ECOS 항목: {item} = {names.get(item, '(목록에서 못 찾음, 기본값 사용)')}")
+    except Exception as e:  # noqa: BLE001
+        log(f"  ECOS 항목 목록 조회 실패, 기본 항목 {item} 사용: {e}")
+
+    end = datetime.now(timezone.utc).strftime("%Y%m%d")
+    out: dict[pd.Timestamp, float] = {}
+    start, step = 1, 10000
+    while True:
+        url = f"{base}/StatisticSearch/{key}/json/kr/{start}/{start + step - 1}/{ECOS_FX_TABLE}/D/19900101/{end}/{item}"
+        js = get(url).json()
+        if "StatisticSearch" not in js:
+            msg = js.get("RESULT", {}).get("MESSAGE", str(js)[:200])
+            if out:
+                break
+            raise RuntimeError(f"ECOS 응답 오류: {msg}")
+        blk = js["StatisticSearch"]
+        for row in blk.get("row", []):
+            v = pd.to_numeric(str(row.get("DATA_VALUE", "")).replace(",", ""), errors="coerce")
+            if pd.notna(v):
+                out[pd.to_datetime(row["TIME"], format="%Y%m%d")] = float(v)
+        total = int(blk.get("list_total_count", 0))
+        start += step
+        if start > total:
+            break
+    s = pd.Series(out).sort_index()
+    if s.empty:
+        raise RuntimeError("ECOS 데이터 없음")
+    med = float(s.tail(250).median())
+    if not (500 < med < 3000):
+        raise RuntimeError(f"ECOS 값이 원/달러 범위가 아님 (최근 중앙값 {med})")
+    return s
+
+
 # ---------------------------------------------------------------- 합성
 def synthesize(real: pd.DataFrame, base_a: pd.Series, lev: int, er_lev: float,
                er_base: float, dff: pd.Series) -> tuple[pd.DataFrame, int | None]:
@@ -209,7 +272,10 @@ def sparse(s: pd.Series, skip: float) -> dict:
 def main() -> int:
     tkey = os.environ.get("TIINGO_API_KEY", "").strip() or None
     fkey = os.environ.get("FRED_API_KEY", "").strip() or None
-    log(f"Tiingo 키: {'있음' if tkey else '없음(yfinance 사용)'} / FRED 키: {'있음' if fkey else '없음(공개 CSV 사용)'}")
+    ekey = os.environ.get("ECOS_API_KEY", "").strip() or None
+    SECRETS.extend([k for k in (tkey, fkey, ekey) if k])
+    log(f"Tiingo 키: {'있음' if tkey else '없음(yfinance 사용)'} / FRED 키: {'있음' if fkey else '없음(공개 CSV 사용)'}"
+        f" / ECOS 키: {'있음' if ekey else '없음(원/달러는 FRED 사용)'}")
 
     raw: dict[str, pd.DataFrame] = {}
     sources: dict[str, str] = {}
@@ -235,6 +301,18 @@ def main() -> int:
             log(f"  {macro_raw[name].index[0].date()} ~ {macro_raw[name].index[-1].date()}")
         except Exception as e:  # noqa: BLE001
             log(f"  실패: {e}")
+
+    # 원/달러: ECOS(서울 매매기준율)를 우선, 빈 구간은 FRED(뉴욕 정오)로 보완
+    krw_source = "FRED DEXKOUS" if "KRW" in macro_raw else None
+    if ekey:
+        log("ECOS 수집: 원/미국달러 매매기준율")
+        try:
+            ecos = fetch_ecos_krw(ekey)
+            log(f"  {ecos.index[0].date()} ~ {ecos.index[-1].date()} ({len(ecos)}행)")
+            macro_raw["KRW"] = ecos.combine_first(macro_raw["KRW"]) if "KRW" in macro_raw else ecos
+            krw_source = "한국은행 ECOS 매매기준율" + (" (+FRED 보완)" if krw_source else "")
+        except Exception as e:  # noqa: BLE001
+            log(f"  ECOS 실패 → FRED 원/달러 사용: {e}")
 
     # 거래일 달력: 기준 3종목 날짜의 합집합
     cal = raw["SPY"].index.union(raw["QQQ"].index).union(raw["DIA"].index)
@@ -330,6 +408,7 @@ def main() -> int:
         "dates": [d.strftime("%Y-%m-%d") for d in cal],
         "tickers": tickers_out,
         "macro": {k: arr(v) for k, v in macro.items()},
+        "krw_source": krw_source,
     }
     features = {
         "updated": updated,

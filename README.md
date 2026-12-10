@@ -20,7 +20,8 @@ docs/data/                  수집된 데이터 (prices.json, features.json)
 1. **API 키 등록**: 저장소 Settings → Secrets and variables → Actions → New repository secret
    - `TIINGO_API_KEY` : https://www.tiingo.com 무료 가입 후 Account → API Token
    - `FRED_API_KEY` : https://fred.stlouisfed.org 무료 가입 후 My Account → API Keys
-   - 둘 다 없어도 동작은 합니다 (Yahoo Finance·FRED 공개 CSV로 대체). 다만 Yahoo는 비공식이라 자주 막히므로 Tiingo 키를 권장합니다.
+   - `ECOS_API_KEY` : 한국은행 ECOS 인증키 (원/달러 매매기준율. 없으면 FRED 환율 사용)
+   - 키가 없어도 동작은 합니다 (Yahoo Finance·FRED 공개 CSV로 대체). 다만 Yahoo는 비공식이라 자주 막히므로 Tiingo 키를 권장합니다.
 2. **Pages 켜기**: Settings → Pages → Source: *Deploy from a branch* → Branch: `main` / 폴더 `/docs` → Save
 3. **첫 데이터 수집**: Actions 탭 → *Update data* → *Run workflow*. 1~2분 뒤 페이지 새로고침.
 
@@ -30,7 +31,7 @@ docs/data/                  수집된 데이터 (prices.json, features.json)
 - 레버리지 ETF 상장 전 구간은 **합성**입니다: `배수 × (기초 ETF 일간수익률 + 기초보수/252) − (배수−1) × 연방기금금리/252 − 레버리지 보수/252`. 실제 ETF와 오차가 있을 수 있고, 보수는 근사치입니다.
   - QLD·TQQQ ← QQQ(1999~), SSO·UPRO·VOO ← SPY(1993~), DDM·UDOW ← DIA(1998~)
 - 금·은은 GLD(2004~)·SLV(2006~) ETF 가격을 씁니다 (FRED의 LBMA 금 가격은 2022년에 삭제됨).
-- 원/달러는 FRED `DEXKOUS`(뉴욕 정오 기준, 며칠 늦게 갱신). 원화 백테스트는 매수일 환율로 환전, 평가액은 종료일 환율로 환산합니다.
+- 원/달러는 한국은행 ECOS 매매기준율(통계표 731Y001)을 우선 쓰고, 빠진 날짜는 FRED `DEXKOUS`(뉴욕 정오 기준)로 채웁니다. ECOS 키가 없거나 실패하면 FRED만 씁니다. 원화 백테스트는 매수일 환율로 환전, 평가액은 종료일 환율로 환산합니다.
 - 양도세 추정은 종료일 일괄 매도 가정 `(원화 수익 − 250만원) × 22%`의 단순 계산입니다.
 - 유사국면은 과거 통계일 뿐 예측이 아닙니다.
 

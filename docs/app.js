@@ -97,7 +97,7 @@
     const M = P.macro;
     const rows = [
       ["WTI 원유", M.WTI, v => usd(v), "ret"],
-      ["원/달러 환율", M.KRW, v => num(v, 1) + "원", "ret"],
+      [`원/달러 환율 <span class="muted small">${esc(P.krw_source || "")}</span>`, M.KRW, v => num(v, 1) + "원", "ret"],
       ["달러지수 (Broad)", M.USD, v => num(v, 2), "ret"],
       ["VIX", M.VIX, v => num(v, 2), "ret"],
       ["미 10년 국채금리", M.DGS10, v => num(v, 2) + "%", "diff"],
