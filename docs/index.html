@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<title>Market Lab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">Market Lab <span class="sub">미국 지수 ETF · 원자재 · 환율</span></div>
+  <div id="updated" class="muted">데이터 불러오는 중…</div>
+</header>
+
+<nav class="tabs">
+  <button data-tab="status" class="on">현황</button>
+  <button data-tab="analog">유사국면</button>
+  <button data-tab="bt">백테스트</button>
+</nav>
+
+<main>
+  <div id="nodata" class="card warn" hidden></div>
+
+  <!-- ================= 현황 ================= -->
+  <section id="tab-status" class="tab on">
+    <div class="card">
+      <h2>지수 ETF</h2>
+      <div class="tablewrap"><table id="st-etf"></table></div>
+      <p class="muted small">수익률은 배당 재투자 기준(조정종가). 레버리지 ETF의 상장 전 구간은 이 표에 쓰이지 않습니다.</p>
+    </div>
+    <div class="card">
+      <h2>원자재 · 환율 · 금리</h2>
+      <div class="tablewrap"><table id="st-macro"></table></div>
+    </div>
+    <div class="card">
+      <h2>누적 수익률 비교</h2>
+      <div class="row wrap" id="st-pick"></div>
+      <div class="row wrap" id="st-period"></div>
+      <div class="chartbox"><canvas id="st-chart"></canvas></div>
+    </div>
+  </section>
+
+  <!-- ================= 유사국면 ================= -->
+  <section id="tab-analog" class="tab">
+    <div class="card">
+      <h2>지금과 가장 비슷한 과거</h2>
+      <div class="grid">
+        <label>기준 지수
+          <select id="an-base"><option value="QQQ">나스닥100 (QQQ)</option><option value="SPY">S&amp;P500 (SPY)</option><option value="DIA">다우존스 (DIA)</option></select>
+        </label>
+        <label>찾을 개수 <input id="an-k" type="number" min="3" max="30" value="10"></label>
+        <label>사례 간 최소 간격(거래일) <input id="an-gap" type="number" min="1" max="500" value="40"></label>
+        <label>최근 제외(거래일) <input id="an-ex" type="number" min="21" max="2000" value="252"></label>
+      </div>
+      <div id="an-cols" class="colgroups"></div>
+      <div class="row"><button id="an-run" class="primary">찾기</button></div>
+      <p class="muted small">각 지표를 표준화(z-score)한 뒤 현재와의 거리가 가까운 날짜를 고릅니다. 같은 시기가 몰리지 않도록 사례끼리 최소 간격을 둡니다.
+        금·달러지수 등을 체크하면 그 데이터가 있는 시점(대략 2006년 이후)만 비교됩니다. 체크를 풀면 더 먼 과거(2000년 전후)까지 비교할 수 있습니다.</p>
+    </div>
+    <div id="an-out"></div>
+  </section>
+
+  <!-- ================= 백테스트 ================= -->
+  <section id="tab-bt" class="tab">
+    <div class="card">
+      <h2>백테스트 설정</h2>
+      <div class="row wrap presets">
+        <span class="muted small">빠른 설정:</span>
+        <button data-preset="daily1">매일 1주</button>
+        <button data-preset="monthly50">매달 50만원</button>
+        <button data-preset="weekly10">매주 월요일 10만원</button>
+      </div>
+      <div class="field"><div class="lbl">종목</div><div class="row wrap" id="bt-pick"></div></div>
+      <div class="grid">
+        <label>시작일 <input id="bt-start" type="date" value="2020-01-01"></label>
+        <label>종료일 <input id="bt-end" type="date"></label>
+      </div>
+      <div class="field">
+        <div class="lbl">매수 단위</div>
+        <div class="row wrap">
+          <label class="inline"><input type="radio" name="bt-unit" value="shares" checked> 주수로</label>
+          <label class="inline"><input type="radio" name="bt-unit" value="amount"> 금액으로</label>
+        </div>
+        <div class="grid">
+          <label data-show="shares">1회 매수 주수 <input id="bt-shares" type="number" min="0" step="any" value="1"></label>
+          <label data-show="amount">1회 매수 금액 <input id="bt-amount" type="number" min="0" step="any" value="500000"></label>
+          <label data-show="amount">통화 <select id="bt-cur"><option value="KRW">원</option><option value="USD">달러</option></select></label>
+          <label data-show="amount" class="inline chk"><input id="bt-frac" type="checkbox" checked> 소수점 매수 허용</label>
+        </div>
+      </div>
+      <div class="field">
+        <div class="lbl">매수 주기</div>
+        <div class="grid">
+          <label>주기
+            <select id="bt-freq">
+              <option value="tdays">N 거래일마다 (1 = 매 거래일)</option>
+              <option value="cdays">N 일마다 (달력 기준)</option>
+              <option value="weekly">매주</option>
+              <option value="monthly">매월</option>
+            </select>
+          </label>
+          <label data-freq="tdays cdays">N <input id="bt-every" type="number" min="1" value="1"></label>
+          <label data-freq="weekly">요일
+            <select id="bt-wd"><option value="1">월</option><option value="2">화</option><option value="3">수</option><option value="4">목</option><option value="5">금</option></select>
+          </label>
+          <label data-freq="monthly">매월 며칠 <input id="bt-md" type="number" min="1" max="31" value="1"></label>
+        </div>
+        <p class="muted small">휴장일이면 다음 거래일에 삽니다. 31일처럼 없는 날짜는 그달 말일로 처리합니다.</p>
+      </div>
+      <div class="grid">
+        <label>시작일 일시금 (선택) <input id="bt-lump" type="number" min="0" step="any" value="0"></label>
+        <label>매수 수수료 % <input id="bt-fee" type="number" min="0" step="any" value="0"></label>
+        <label>환전 스프레드 % <input id="bt-spread" type="number" min="0" step="any" value="0"></label>
+        <label>차트 통화 <select id="bt-view"><option value="KRW">원</option><option value="USD">달러</option></select></label>
+      </div>
+      <div class="row wrap">
+        <label class="inline chk"><input id="bt-reinv" type="checkbox" checked> 배당 재투자</label>
+        <label class="inline chk"><input id="bt-wh" type="checkbox" checked> 배당세 15% 차감</label>
+        <label class="inline chk"><input id="bt-synth" type="checkbox" checked> 레버리지 ETF 상장 전 구간은 합성 데이터 사용</label>
+      </div>
+      <div class="row"><button id="bt-run" class="primary">실행</button></div>
+      <p class="muted small">일시금은 금액 기준(위 통화)으로 시작일에 한 번 삽니다. 원화 투자 시 매수일 환율로 달러로 바꾸고, 평가액은 종료일 환율로 원화로 바꿉니다.</p>
+    </div>
+    <div id="bt-out"></div>
+  </section>
+</main>
+
+<footer class="muted small">
+  개인 연구용. 투자 권유가 아니며 과거 수익률과 유사국면 통계는 미래를 보장하지 않습니다.
+  레버리지 ETF의 상장 전 구간은 기초 ETF 수익률 × 배수 − 차입비용 − 보수로 만든 근사치입니다.
+  데이터: Tiingo / Yahoo Finance, FRED.
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="lib.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
